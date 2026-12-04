@@ -20,7 +20,7 @@
   --danger:#D70015; --chevron:#C7C7CC; --on-dark:#FFFFFF; --scrim:rgba(0,0,0,.3);
   --accent:#1971C2; --on-accent:#FFFFFF;  /* 露草。白文字 5.02・白地 5.02 */
   /* 予定の種類の色。文字は --cct（黒を少し混ぜて薄い塗りの上でも AA） */
-  --c-lesson:var(--accent); --c-kenkyu:#2B8A3E; --c-event:#C2410C; --c-katen:var(--c-event);  /* 花展もほかの行事と同じ色 */
+  --c-lesson:var(--accent); --c-kenkyu:#2B8A3E; --c-event:#C2410C; --c-katen:var(--c-event);  /* 花展もほかの行事と同じ色 */ --c-shutten:#862E9C;  /* 出展する花展は紫 */
   --r-card:12px; --r-ctl:10px;
   --s1:8px; --s2:16px; --s3:24px; --s4:32px;
   --gutter:16px; --nav-h:52px; --safe-b:env(safe-area-inset-bottom,0px);
@@ -121,7 +121,7 @@ body.scrolled .topbar{box-shadow:0 .5px 0 var(--sep)}
 .cell.sel{background:var(--sel-bg)}
 .cell.sel .d,.cell.sel .st{color:var(--sel-fg)}
 .cell{--cc:var(--text-2)}
-.cell.k-open{--cc:var(--c-lesson)} .cell.k-kenkyu{--cc:var(--c-kenkyu)} .cell.k-katen{--cc:var(--c-katen)} .cell.k-other{--cc:var(--c-event)}
+.cell.k-open{--cc:var(--c-lesson)} .cell.k-kenkyu{--cc:var(--c-kenkyu)} .cell.k-katen{--cc:var(--c-katen)} .cell.k-other{--cc:var(--c-event)} .cell.k-shutten{--cc:var(--c-shutten)}
 .cell{--cct:color-mix(in srgb, var(--cc) 82%, black)}
 .cell.k-open:not(.past) .st,.cell.k-kenkyu:not(.past) .st{color:var(--cct)}
 /* 予約中＝青い文字、確定＝青い塗りの札 */
@@ -135,7 +135,7 @@ body.scrolled .topbar{box-shadow:0 .5px 0 var(--sep)}
 [data-mv=frame] .cell.sel.conf .st{color:var(--sel-fg)}
 /* 行事: 稽古日と重なる日は右上の点、ほかの日は名前 */
 .cell .ev{position:absolute;top:6px;right:7px;width:6px;height:6px;border-radius:50%;background:var(--c-event)}
-.cell .ev.k-katen{background:var(--c-katen)}
+.cell .ev.k-katen{background:var(--c-katen)} .cell .ev.k-shutten{background:var(--c-shutten)}
 .cell.sel .ev{background:var(--on-accent)}
 .cell.evday{color:var(--text)}
 .cell.evday .st{color:var(--cct);font-weight:600}
@@ -144,7 +144,7 @@ body.scrolled .topbar{box-shadow:0 .5px 0 var(--sep)}
 [data-ev=tint] .cell.evday .ev{display:none}
 /* 一覧の行に付ける種類の点 */
 .kd{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle;background:var(--c-lesson)}
-.kd.k-kenkyu{background:var(--c-kenkyu)} .kd.k-katen{background:var(--c-katen)} .kd.k-other{background:var(--c-event)}
+.kd.k-kenkyu{background:var(--c-kenkyu)} .kd.k-katen{background:var(--c-katen)} .kd.k-other{background:var(--c-event)} .kd.k-shutten{background:var(--c-shutten)}
 .cell.sel .st,.cell.sel.k-open .st,.cell.sel.k-kenkyu .st,.cell.sel.mine .st{color:var(--sel-fg)}
 [data-mv=frame] .cell.sel.pend{box-shadow:none}
 :root:not([data-mv=frame]) .cell.sel.conf .st{color:var(--accent)}
@@ -349,13 +349,14 @@ const STATE_LABEL = {open:'お稽古', closed:'休み', undecided:'未定', kenk
 const WD = ['日','月','火','水','木','金','土'];
 const ME = 's1';
 
+/* 日程の決まり（2027年から）: 第1・第2の日曜と木曜がお稽古、第3日曜が研究会。先生が日ごとに変えられる */
+function ruleState(y, m, d){ const g = new Date(y, m-1, d).getDay(), n = Math.ceil(d/7); if(g===0 && n===3) return 'kenkyu'; if((g===0 || g===4) && n<=2) return 'open'; return null; }
+const ruleOf = s => { const [y,m,d] = s.split('-').map(Number); return ruleState(y, m, d); };
+function ruleDays(){ const o = {}; for(const [y,m] of [[2026,10],[2026,11]]){ const n = new Date(y, m, 0).getDate(); for(let d=1; d<=n; d++){ const v = ruleState(y, m, d); if(v) o[`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`] = v; } } return o; }
+const SCHED_V = 2;
 const DEFAULTS = {
-  days: {
-    '2026-10-01':'open','2026-10-04':'open','2026-10-08':'open','2026-10-11':'closed',
-    '2026-10-15':'open','2026-10-18':'kenkyu','2026-10-22':'open','2026-10-25':'open','2026-10-29':'closed',
-    '2026-11-01':'open','2026-11-05':'open','2026-11-08':'undecided','2026-11-12':'undecided',
-    '2026-11-15':'kenkyu','2026-11-19':'undecided','2026-11-22':'undecided','2026-11-26':'undecided','2026-11-29':'undecided'
-  },
+  schedV: SCHED_V,
+  days: Object.assign(ruleDays(), {'2026-10-11':'closed', '2026-10-15':'open'}),   // 見本: 10/11 を休みにして、代わりに 10/15 を足した
   students: [
     {id:'s1',name:'山田',mode:'self',course:['現代華'],display:'name'},
     {id:'s2',name:'佐藤',mode:'self',course:['生花'],display:'name'},
@@ -382,8 +383,8 @@ const DEFAULTS = {
     {id:'b27',date:'2026-10-15',sid:'s6',hour:12,set:'生花',proxy:true},{id:'b28',date:'2026-10-15',sid:'s7',hour:13,set:'基本花型'},{id:'b29',date:'2026-10-15',sid:'s4',hour:13,set:'現代華',proxy:true},
     {id:'b30',date:'2026-10-15',sid:'s1',hour:13,set:'現代華'},{id:'b31',date:'2026-10-15',sid:'s12',hour:18,set:'基本花型',proxy:true},
     
-    {id:'b35',date:'2026-10-22',sid:'s11',hour:11,set:'現代華'},{id:'b36',date:'2026-10-22',sid:'s2',hour:19,set:'生花'},
-    {id:'b37',date:'2026-10-25',sid:'s3',hour:10,set:'基本花型'},{id:'b38',date:'2026-10-25',sid:'s9',hour:14,set:'生花'},{id:'b39',date:'2026-10-25',sid:'s1',hour:14,set:'現代華'},{id:'b40',date:'2026-10-25',sid:'s5',hour:16,set:'生活花'},
+    {id:'b35',date:'2026-11-05',sid:'s7',hour:11,set:'現代華'},{id:'b36',date:'2026-11-05',sid:'s2',hour:19,set:'生花'},
+    {id:'b37',date:'2026-11-01',sid:'s3',hour:10,set:'基本花型'},{id:'b38',date:'2026-11-01',sid:'s9',hour:14,set:'生花'},{id:'b39',date:'2026-11-01',sid:'s1',hour:14,set:'現代華'},{id:'b40',date:'2026-11-01',sid:'s5',hour:16,set:'生活花'},
     {id:'b41',date:'2026-11-01',sid:'s2',hour:10,set:'生花'},{id:'b42',date:'2026-11-05',sid:'s11',hour:19,set:'現代華'}
   ],
   materials: [
@@ -415,9 +416,9 @@ const DEFAULTS = {
   read: ['n2'],
   kenkyu: { '2026-10-18': {s4:'furikae', s7:'absent'} },   // 研究会の日ごとの振替・欠席（書いていない人は参加）
   notices: [
-    {id:'n3',at:'2026-10-03 20:10',title:'11月の稽古日',text:'11月の稽古日をカレンダーに入れました。19日以降はまだ未定です。決まりしだいお知らせします。',to:'all',count:12},
+    {id:'n3',at:'2026-10-03 20:10',title:'11月の稽古日',text:'11月の稽古日をカレンダーに入れました。1日・5日・8日・12日です。15日は研究会です。',to:'all',count:12},
     {id:'n1',at:'2026-09-27 18:30',title:'10月の研究会',text:'10月18日（日）は研究会です。13時までに集まってください。持ち物は花ばさみと花器です。',to:'all',count:12},
-    {id:'n2',at:'2026-09-20 21:00',title:'10月の休み',text:'10月11日（日）と29日（木）は休みです。お間違えのないようお願いします。',to:'all',count:12}
+    {id:'n2',at:'2026-09-20 21:00',title:'10月の日程の変更',text:'10月11日（日）は休みにして、代わりに15日（木）に稽古をします。お間違えのないようお願いします。',to:'all',count:12}
   ]
 };
 
@@ -435,6 +436,12 @@ function load(){
   const def = Object.assign(structuredClone(DEFAULTS), { role:'student', month:{y:2026,m:10}, sel:'2026-10-08', tab:'cal', view:null, draft:{}, sort:'season', q:'', ghosts:[], lateCancels:[] });
   try{ const raw = localStorage.getItem(KEY); if(raw){ const o = JSON.parse(raw); const ok = o && typeof o==='object' && ['students','bookings','materials','records','notices'].every(k=>Array.isArray(o[k])) && o.days && typeof o.days==='object'; if(ok){ const st = Object.assign(def, o); if(!TABS[st.role]) st.role='student'; if(!TABS[st.role].some(([k])=>k===st.tab)) st.tab='cal'; st.view = null; st.ghosts = []; if(!st.draft || typeof st.draft!=='object' || Array.isArray(st.draft)) st.draft = {}; if(!st.month || !(st.month.m>=1 && st.month.m<=12) || !st.month.y) st.month = {y:2026,m:10}; if(typeof st.sel!=='string') st.sel = '2026-10-08'; st.seasonOverride = null; st.periodSel = {}; if(!st.flowerOpts || !Array.isArray(st.flowerOpts.items) || !Array.isArray(st.flowerOpts.counts)) st.flowerOpts = structuredClone(DEFAULTS.flowerOpts);
     if(!Array.isArray(st.lateCancels)) st.lateCancels = []; if(!Array.isArray(st.events)) st.events = structuredClone(DEFAULTS.events); const YMD = /^\d{4}-\d{2}-\d{2}$/; st.events = st.events.filter(e=>e && typeof e==='object' && typeof e.date==='string' && YMD.test(e.date)); const seen = new Set(); for(const e of st.events){ if(!Array.isArray(e.entries)) e.entries = []; e.entries = e.entries.filter(x=>typeof x==='string'); if(typeof e.deadline!=='string' || !YMD.test(e.deadline)) e.deadline = null; if(typeof e.memo!=='string') e.memo = ''; if(!e.id || seen.has(e.id)) e.id = 'e' + Math.random().toString(36).slice(2,9); seen.add(e.id); e.title = String(e.title||'行事'); if(e.kind!=='katen' && e.kind!=='other') e.kind = /花展/.test(e.title) ? 'katen' : 'other'; } if(!Array.isArray(st.read)) st.read = []; if(!st.kenkyu || typeof st.kenkyu!=='object' || Array.isArray(st.kenkyu)) st.kenkyu = {}; for(const k of Object.keys(st.kenkyu)){ const m = st.kenkyu[k]; if(!m || typeof m!=='object' || Array.isArray(m)){ delete st.kenkyu[k]; continue; } for(const sid of Object.keys(m)) if(m[sid]!=='furikae' && m[sid]!=='absent') delete m[sid]; } for(const k of ['students','bookings','materials','records','notices','lateCancels']) st[k] = st[k].filter(x=>x && typeof x==='object'); st.bookings = st.bookings.filter(b=>typeof b.date==='string');
+    if(o.schedV !== SCHED_V){ st.days = structuredClone(DEFAULTS.days); st.bookings = st.bookings.filter(b=>st.days[b.date]); st.schedV = SCHED_V; }
+    if(!st.days || typeof st.days!=='object' || Array.isArray(st.days)) st.days = {};
+    for(const k of Object.keys(st.days)) if(!['open','closed','undecided','kenkyu'].includes(st.days[k])) delete st.days[k];
+    if(!Object.keys(st.days).length) st.days = structuredClone(DEFAULTS.days);
+    st.bookings = st.bookings.filter(b=>st.days[b.date]);
+    for(const n of st.notices) if(n.to!=='all' && !st.days[n.to]) n.to = 'all';
     const mig = v => v==='基礎' ? '基本花型' : v==='持ち込み' ? '花展の練習' : v;
     for(const x of st.students) if(Array.isArray(x.course)) x.course = x.course.map(mig);
     for(const b of st.bookings){ b.set = mig(b.set); if(st.days[b.date]==='kenkyu' && b.set==='研究会の練習') b.set = partOf((st.students.find(x=>x.id===b.sid)||{}).course); }
@@ -465,11 +472,11 @@ const isCancellable = s => isBookable(s);   // 生徒が取り消せるのは締
 const isConfirmed = s => isLessonState(s) && !isBookable(s) && !isPast(s);
 const deadlineLabel = s => `<span class="num">${fmtM(deadline(s))} 24時</span>`;
 const isKenkyu = d => !!d && S.days[d]==='kenkyu';
-const isLessonDow = d => { const g = parse(d).getDay(); return g===0 || g===4; };
+const isLessonDow = d => !!d && !!S.days[d];   // 日程に載っている日（お稽古・休み・未定・研究会）
 const eventsOn = d => (S.events||[]).filter(e=>e.date===d);
 const canApply = e => !!e.deadline && TODAY <= e.deadline;
 const applied = (e, sid) => (e.entries||[]).includes(sid);
-const evKind = e => e && e.kind==='katen' ? 'katen' : 'other';
+const evKind = e => !e ? 'other' : e.kind!=='katen' ? 'other' : (S.role==='student' ? e.entries.includes(ME) : e.entries.length > 0) ? 'shutten' : 'katen';   // 出展する花展（生徒＝自分が申し込み済み／先生＝出展者がいる）は紫
 const kdot = k => `<i class="kd k-${k}"></i>`;
 const evShort = t => String(t||'').length > 3 ? String(t).slice(0,3) : String(t||'');
 const unreadCount = () => S.role==='student' ? visibleNotices().filter(n=>!(S.read||[]).includes(n.id)).length : 0;
@@ -611,7 +618,7 @@ function renderCalCard(){
   for(let i=0;i<first.getDay();i++) cells += `<div class="cell"></div>`;
   for(let d=1; d<=days; d++){
     const s = ymd(new Date(y,m-1,d)); const st = S.days[s]; const dow = (first.getDay()+d-1)%7;
-    const lesson = dow===0 || dow===4;
+    const lesson = !!st;
     const evs = eventsOn(s); const evm = document.documentElement.dataset.ev || 'name';
     const cls = ['cell']; let sub = '';
     if(lesson){
@@ -673,7 +680,7 @@ function renderEvents(s){
 }
 function openEvent(opts){
   const ex = opts.id ? (S.events||[]).find(e=>e.id===opts.id) : null; if(opts.id && !ex) return;
-  const d = ex ? {title:ex.title, kind:evKind(ex), date:ex.date, deadline:ex.deadline||'', memo:ex.memo||'', useDl:!!ex.deadline} : {title:'', kind:'other', date:opts.date, deadline:'', memo:'', useDl:false};
+  const d = ex ? {title:ex.title, kind:ex.kind==='katen'?'katen':'other', date:ex.date, deadline:ex.deadline||'', memo:ex.memo||'', useDl:!!ex.deadline} : {title:'', kind:'other', date:opts.date, deadline:'', memo:'', useDl:false};
   const el = document.getElementById('sheet'); openSheet();
   const ok = () => d.title.trim() && /^\d{4}-\d{2}-\d{2}$/.test(d.date) && d.date >= '2026-10-01' && d.date <= '2026-11-30' && (!d.useDl || (/^\d{4}-\d{2}-\d{2}$/.test(d.deadline) && d.deadline <= d.date && (d.deadline >= TODAY || (ex && d.deadline === ex.deadline))));
   const draw = () => {
@@ -699,7 +706,7 @@ function openEvent(opts){
     if(t.dataset.edl !== undefined){ d.useDl = t.dataset.edl==='1'; draw(); return; }
     if(t.dataset.edel){ closeSheetUI(); setTimeout(()=>openAction('行事の削除', esc(ex.title), `<span class="num">${fmtMD(ex.date)}</span>`, '行事を削除する', 'danger', () => {
         const i = S.events.indexOf(ex); if(i<0) return; S.events.splice(i,1); keep(); save(); render(); toast(`${ex.title}を削除しました`, ()=>{ S.events.splice(Math.min(i,S.events.length),0,ex); save(); render(); }); }), 320); return; }
-    if(t.dataset.esave){ if(!ok()) return; const v = {title:d.title.trim(), kind:d.kind, date:d.date, deadline:d.useDl ? d.deadline : null, memo:d.memo.trim()};
+    if(t.dataset.esave){ if(!ok()) return; const v = {title:d.title.trim(), kind:/花展/.test(d.title) ? 'katen' : 'other', date:d.date, deadline:d.useDl ? d.deadline : null, memo:d.memo.trim()};
       if(ex) Object.assign(ex, v); else S.events.push({id:uid(), ...v, entries:[]});
       if(v.date.slice(0,7) !== `${S.month.y}-${pad(S.month.m)}`){ const dd = parse(v.date); S.month = {y:dd.getFullYear(), m:dd.getMonth()+1}; }
       S.sel = v.date; save(); closeSheetUI(); keep(); render(); toast(ex ? `${v.title}を保存しました` : `${fmtM(v.date)}に${v.title}を追加しました`); }
@@ -777,7 +784,7 @@ function renderDayTeacher(){
   const furiFor = kFurikaeOf(s);
   const furiHtml = isLessonDow(s) ? '' : furiFor.map(k=>{ const ids = S.students.filter(st=>kStatus(k, st.id)==='furikae'); return ids.length ? G(`研究会の振替 <span class="num">${ids.length}人</span>`, ids.map(st=>R(esc(st.name), '')).join('') + R(`${kdot('kenkyu')}${fmtMD(k)}の研究会`, '', {data:`data-date="${k}"`, chev:true})) : ''; }).join('');
   const st = S.days[s] || 'undecided';
-  let body = !isLessonDow(s) ? '' : `<div class="group-h"><span>予定</span></div><div class="segc">${['open','closed','undecided','kenkyu'].map(k=>`<button data-state="${k}" class="${st===k?'on':''}">${STATE_LABEL[k]}</button>`).join('')}</div>`;
+  let body = !isLessonDow(s) ? (isPast(s) || kFurikaeOf(s).length ? '' : G('', R('稽古日にする','',{data:`data-addday="${s}"`, cls:'tint'}), {gap:true})) : `<div class="group-h"><span>予定</span></div><div class="segc">${['open','closed','undecided','kenkyu'].filter(k=>k!=='kenkyu' || parse(s).getDay()===0 || st==='kenkyu').map(k=>`<button data-state="${k}" class="${st===k?'on':''}">${STATE_LABEL[k]}</button>`).join('')}</div>` + (!ruleOf(s) && !isPast(s) ? G('', R('稽古日から外す','',{data:`data-rmday="${s}"`, cls:'danger'}), {gap:true}) : '');
   body += furiHtml + renderEvents(s);
   if(isKenkyu(s)) return `<section class="day"><h2 class="title2">${fmtMD(s)}</h2>${dayInfo(s)}${body}${renderKenkyuTeacher(s)}</section>`;
   const list = bookingsOf(s);
@@ -1236,7 +1243,12 @@ app.addEventListener('click', e => {
     if(D.cancel && !isCancellable(b.date)) return;   /* 生徒は締め切り後は取り消せない */
     lockBriefly(); openConfirm(id); return; }
   /* 先生 */
-  if(D.state){ if(locked()) return; const s = S.sel, prev = S.days[s]; if(prev===D.state) return; S.days[s] = D.state; keep(); save(); render(); toast(`${fmtM(s)}を${STATE_LABEL[D.state]}にしました`, () => { S.days[s] = prev; save(); render(); }); return; }
+  if(D.addday){ if(locked()) return; const s = D.addday; if(S.days[s] || isPast(s) || kFurikaeOf(s).length) return; S.days[s] = 'open'; keep(); save(); render(); toast(`${fmtM(s)}を稽古日にしました`, () => { if(S.bookings.some(b=>b.date===s)) return; delete S.days[s]; save(); render(); }); return; }
+  if(D.rmday){ if(locked()) return; const s = D.rmday, prev = S.days[s]; if(!prev || ruleOf(s)) return;
+    if(S.bookings.some(b=>b.date===s)){ toast('予約が入っているため外せません'); return; }
+    if(Object.keys((S.kenkyu||{})[s]||{}).length){ toast('振替・欠席の連絡があるため外せません'); return; }
+    delete S.days[s]; delete S.draft[s]; S.ghosts = (S.ghosts||[]).filter(g=>g.b.date!==s); S.lateCancels = (S.lateCancels||[]).filter(c=>c.date!==s); keep(); save(); render(); toast(`${fmtM(s)}を稽古日から外しました`, () => { S.days[s] = prev; save(); render(); }); return; }
+  if(D.state){ if(locked()) return; const s = S.sel, prev = S.days[s]; if(prev===D.state) return; if(D.state==='kenkyu' && parse(s).getDay()!==0) return; S.days[s] = D.state; keep(); save(); render(); toast(`${fmtM(s)}を${STATE_LABEL[D.state]}にしました`, () => { S.days[s] = prev; save(); render(); }); return; }
   if(D.proxy){ lockBriefly(); openProxy({date:D.proxy}); return; }
   if(D.proxysid){ lockBriefly(); openProxy({sid:D.proxysid}); return; }
   if(D.copy){ const txt = document.getElementById('orderText').textContent; (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(()=>toast('コピーしました'), ()=>toast('コピーできませんでした')); return; }
