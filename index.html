@@ -273,8 +273,7 @@ h3.t{font-size:17px;font-weight:600;line-height:1.3}
 .grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .card{display:block;text-align:left;width:100%}
-.card .ph{transition:transform .15s ease-out, filter .15s ease-out}
-.card:active .ph{transform:scale(.97);filter:brightness(.9)}
+
 .card .cap{font-size:13px;margin-top:6px;line-height:1.4}
 .card .cap .m{color:var(--text-2);font-size:12px}
 .hist{background:var(--surface);border-radius:var(--r-card);overflow:hidden}
@@ -291,11 +290,36 @@ h3.t{font-size:17px;font-weight:600;line-height:1.3}
 .devbar{margin:var(--s4) var(--gutter) var(--s3);display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--text-2)}
 .devbar button{min-height:32px;padding:0 10px;border-radius:8px;background:var(--surface)}
 .devbar button.on{background:var(--text);color:var(--on-dark)}
-.ripple-host{position:fixed;overflow:hidden;pointer-events:none;z-index:30;transition:opacity .25s ease-out}
-.ripple-host.out{opacity:0}
-.ripple{position:absolute;border-radius:50%;opacity:.2;transform:scale(0);animation:ripple .45s cubic-bezier(.2,.6,.3,1) forwards}
-@keyframes ripple{to{transform:scale(1)}}
-@media (prefers-reduced-motion:reduce){ .nav-title{transition:none} .ripple{animation:none;transform:scale(1);opacity:.12} }
+:root{ --press:rgba(0,0,0,.08); --spring:cubic-bezier(.34,1.56,.64,1); --ease:cubic-bezier(.2,.8,.2,1) }
+/* ==== 押したときの反応（あぽろん選定 12/4）====
+   行＝灰色に光る＋中身が沈む／主ボタン＝縮む＋色が沈む／切り替え・カレンダー＝選択が滑って移る／
+   選ぶ行＝チェックが描かれる／写真＝縮んでばねで戻る／ほかの小さなボタン＝薄くなる */
+button.cellrow,button.row,.row > button.mid,.ncard,.nhero{transition:background-color .35s ease-out}
+button.cellrow.down,button.row.down{background:var(--press);transition:none}
+.ncard.down,.nhero.down{background-image:linear-gradient(var(--press),var(--press));transition:none}
+.row:has(> button.mid.down){background:var(--press)}
+button.cellrow > *,button.row > *,.row > button.mid > *,.ncard > *,.nhero > *{transition:transform .35s var(--spring)}
+button.cellrow.down > *,button.row.down > *,.row > button.mid.down > *,.ncard.down > *,.nhero.down > *{transform:scale(.97);transition:transform .08s ease-out}
+.btn{transition:transform .45s var(--spring), filter .3s}
+.btn.down{transform:scale(.95);filter:brightness(.88);transition:transform .1s ease-out, filter .1s}
+.card .ph{transition:transform .5s var(--spring), filter .3s}
+.card.down .ph{transform:scale(.94);filter:brightness(.92);transition:transform .12s ease-out, filter .12s}
+button.dim{opacity:.45;transition:none}
+button{transition:opacity .25s}
+/* 選択の塗りは1枚の板（.selpill）にして、選び直すと滑って移る */
+.segc,.grid{position:relative}
+.segc > .selpill,.grid > .selpill{position:absolute;z-index:0;pointer-events:none;background:var(--sel-bg);transition:left .3s var(--ease), top .3s var(--ease), width .3s var(--ease), height .3s var(--ease)}
+.segc > .selpill{border-radius:8px}
+.grid > .selpill{border-radius:var(--r-ctl)}
+.segc button,.grid > .cell{position:relative;z-index:1}
+.segc.haspill button.on{background:transparent}
+.grid.haspill .cell.sel{background:transparent}
+/* チェックは描かれる */
+.cellrow .check svg{display:block;width:20px;height:20px;margin:0 auto}
+.cellrow .check path{fill:none;stroke:var(--accent);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.cellrow .check.draw path{stroke-dasharray:22;stroke-dashoffset:22;animation:drawck .28s var(--ease) .04s forwards}
+@keyframes drawck{to{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){ .nav-title{transition:none} .segc > .selpill,.grid > .selpill{transition:none} .cellrow .check.draw path{animation:none;stroke-dashoffset:0} .btn,.card .ph,button.cellrow > *,button.row > *,.row > button.mid > *,.ncard > *,.nhero > *{transition:none} .btn.down,.card.down .ph,button.cellrow.down > *,button.row.down > *,.row > button.mid.down > *,.ncard.down > *,.nhero.down > *{transform:none;transition:none} }
 </style>
 </head>
 <body>
@@ -507,35 +531,53 @@ function header(title, where, back){
 function G(head, rows, o={}){ return `${head!==null && head!==undefined && head!=='' ? `<div class="group-h"><span>${head}</span>${o.right?`<span class="gh-r">${o.right}</span>`:''}</div>` : (o.gap?'<div style="height:24px"></div>':'')}<div class="group${o.cls?' '+o.cls:''}"${o.id?` id="${o.id}"`:''}>${rows}</div>`; }
 function R(l, r, o={}){
   const tag = o.data ? 'button' : 'div';
-  return `<${tag} class="cellrow${o.cls?' '+o.cls:''}"${o.data?' '+o.data:''}><span class="cl"><span>${l}</span>${o.sub?`<span class="sub">${o.sub}</span>`:''}</span>${r!==undefined && r!=='' ? `<span class="cv">${r}</span>` : ''}${o.chev?'<span class="chev">›</span>':''}${o.check!==undefined?`<span class="check">${o.check?'✓':''}</span>`:''}</${tag}>`;
+  return `<${tag} class="cellrow${o.cls?' '+o.cls:''}"${o.data?' '+o.data:''}><span class="cl"><span>${l}</span>${o.sub?`<span class="sub">${o.sub}</span>`:''}</span>${r!==undefined && r!=='' ? `<span class="cv">${r}</span>` : ''}${o.chev?'<span class="chev">›</span>':''}${o.check!==undefined?`<span class="check">${o.check?'<svg viewBox="0 0 22 22" aria-hidden="true"><path d="M5 11.5l4 4 8-9"/></svg>':''}</span>`:''}</${tag}>`;
 }
 const PERIODS = [['午前',[10,11,12]],['昼',[13,14,15]],['夕方',[16,17,18]],['夜',[19,20,21]]];
 function periodOf(h){ const i = PERIODS.findIndex(p=>p[1].includes(h)); return i<0 ? 0 : i; }
-/* 押したときの波紋（リップル）。描き直しに巻き込まれないよう、ボタンの上に重ねた別の層に描く */
+/* 押したときの反応。押している間だけ印を付け、離したあとの戻りは CSS のばねで描く */
 document.addEventListener('pointerdown', e => {
   if(e.button !== undefined && e.button !== 0) return;
-  const t = e.target.closest('button'); if(!t || t.disabled || t.classList.contains('card')) return;
-  const r = t.getBoundingClientRect(); if(!r.width || !r.height) return;
-  const cs = getComputedStyle(t);
-  const host = document.createElement('span'); host.className = 'ripple-host';
-  Object.assign(host.style, { left:r.left+'px', top:r.top+'px', width:r.width+'px', height:r.height+'px', borderRadius:cs.borderRadius });
-  const box = t.closest('.group,.rows,.segc');   /* 角丸の面の端にある行は、その角に合わせて切る */
-  if(box && box !== t){ const br = box.getBoundingClientRect(); const rad = getComputedStyle(box).borderTopLeftRadius;
-    const top = Math.abs(r.top - br.top) < 1.5, bot = Math.abs(r.bottom - br.bottom) < 1.5, lf = Math.abs(r.left - br.left) < 1.5, rt = Math.abs(r.right - br.right) < 1.5;
-    if(top||bot) host.style.borderRadius = [top&&lf?rad:cs.borderTopLeftRadius, top&&rt?rad:cs.borderTopRightRadius, bot&&rt?rad:cs.borderBottomRightRadius, bot&&lf?rad:cs.borderBottomLeftRadius].join(' '); }
-  const x = e.clientX - r.left, y = e.clientY - r.top;
-  const d = 2 * Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y));
-  const dot = document.createElement('span'); dot.className = 'ripple';
-  Object.assign(dot.style, { width:d+'px', height:d+'px', left:(x-d/2)+'px', top:(y-d/2)+'px', background:cs.color });
-  host.dataset.sx = scrollX; host.dataset.sy = scrollY;
-  host.appendChild(dot); document.body.appendChild(host);
-  let done = false; const born = Date.now();
-  const end = () => { if(done) return; done = true; setTimeout(() => { host.classList.add('out'); setTimeout(() => host.remove(), 260); }, Math.max(0, 180 - (Date.now() - born))); };
-  window.addEventListener('pointerup', end, {once:true}); window.addEventListener('pointercancel', end, {once:true}); setTimeout(end, 1200);
+  const t = e.target.closest('button'); if(!t || t.disabled) return;
+  if(t.matches('.segc button, .grid > .cell')) return;   // 選択の板が動くので押した印は付けない
+  const cls = t.matches('.cellrow, .row, .row > .mid, .ncard, .nhero, .btn, .card') ? 'down' : 'dim';
+  t.classList.add(cls);
+  const off = () => { t.classList.remove(cls); removeEventListener('pointerup', off); removeEventListener('pointercancel', off); };
+  addEventListener('pointerup', off); addEventListener('pointercancel', off);
 }, {passive:true});
-window.addEventListener('scroll', () => { document.body.classList.toggle('scrolled', window.scrollY > 36);
-  /* 波紋は押した面と一緒に動かす（画面が流れても影のように残らない） */
-  document.querySelectorAll('.ripple-host').forEach(h => { h.style.transform = `translate(${h.dataset.sx - scrollX}px, ${h.dataset.sy - scrollY}px)`; }); }, {passive:true});
+window.addEventListener('scroll', () => { document.body.classList.toggle('scrolled', window.scrollY > 36); }, {passive:true});
+
+/* 描き直しのたびに、選択の板を前の位置から今の位置へ滑らせる。チェックは新しく付いた行だけ描く */
+const pillAt = new Map();          // 板の置き場所の鍵 → 前回の位置
+let rowsBefore = new Set(), checkedBefore = new Set();
+const keyOfRow = el => (el.closest('#sheet') ? 'sheet|' + ((document.querySelector('#sheet .sheet-head .t')||{}).textContent||'') : 'app|' + ((document.querySelector('.calcard .cell.sel')||{dataset:{}}).dataset.date||'')) + '|' + [...el.attributes].filter(a=>a.name.startsWith('data-')).map(a=>a.name+'='+a.value).join('&');
+function syncPress(){
+  const seen = new Set();
+  document.querySelectorAll('.segc, .calcard .grid').forEach((box, idx) => {
+    const scope = box.closest('#sheet') ? 'sheet' : 'app';
+    const first = box.querySelector('button'); if(!first) return;
+    const attr = box.classList.contains('grid') ? 'cal' + ((box.closest('.calcard')||box).querySelector('.calmonth')||{textContent:''}).textContent : ([...first.attributes].find(a=>a.name.startsWith('data-'))||{name:'seg'}).name;
+    const key = scope + ':' + idx + ':' + attr; seen.add(key);
+    const on = box.querySelector(box.classList.contains('grid') ? '.cell.sel' : 'button.on');
+    let pill = box.querySelector(':scope > .selpill');
+    if(!on){ if(pill) pill.style.opacity = '0'; pillAt.delete(key); return; }
+    if(!pill){ pill = document.createElement('i'); pill.className = 'selpill'; box.prepend(pill); box.classList.add('haspill'); }
+    const to = {left:on.offsetLeft, top:on.offsetTop, width:on.offsetWidth, height:on.offsetHeight};
+    const from = pillAt.get(key);
+    const put = r => { pill.style.left = r.left+'px'; pill.style.top = r.top+'px'; pill.style.width = r.width+'px'; pill.style.height = r.height+'px'; };
+    if(pill.dataset.placed && from && from.left===to.left && from.top===to.top && from.width===to.width) return;
+    if(from && !pill.dataset.placed){ pill.style.transition = 'none'; put(from); void pill.offsetWidth; pill.style.transition = ''; }
+    else if(!from){ pill.style.transition = 'none'; put(to); void pill.offsetWidth; pill.style.transition = ''; }
+    pill.style.opacity = ''; put(to); pill.dataset.placed = '1'; pillAt.set(key, to);
+  });
+  for(const k of [...pillAt.keys()]) if(!seen.has(k)) pillAt.delete(k);
+  const rows = new Set(), checked = new Set();
+  document.querySelectorAll('button.cellrow').forEach(r => { const k = keyOfRow(r); if(!k) return; rows.add(k); const ck = r.querySelector('.check');
+    if(ck && ck.querySelector('svg')){ checked.add(k); if(rowsBefore.has(k) && !checkedBefore.has(k)) ck.classList.add('draw'); } });
+  rowsBefore = rows; checkedBefore = checked;
+}
+new MutationObserver(syncPress).observe(document.body, {childList:true, subtree:true});
+addEventListener('resize', () => { pillAt.clear(); document.querySelectorAll('.selpill').forEach(p=>delete p.dataset.placed); syncPress(); });
 const whereRole = () => '';
 
 /* ---- 稽古日（S1/S2/T1/T2） ---- */
