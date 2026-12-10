@@ -238,6 +238,7 @@ h3.t{font-size:17px;font-weight:600;line-height:1.3}
 .row button.mid{text-align:left;min-height:44px}
 .row.ghost .t1{color:var(--text-2);text-decoration:line-through}
 .memo-line{font-size:13px;color:var(--text);margin-top:2px}
+.cellrow.off .cl>span:first-child{color:var(--text-3)}
 .tag{display:inline-block;font-size:12px;line-height:1;padding:3px 6px;border-radius:6px;background:var(--fill);color:var(--text);vertical-align:middle}
 .chips{display:grid;gap:8px}
 .chips.c2{grid-template-columns:repeat(2,1fr)}.chips.c3{grid-template-columns:repeat(3,1fr)}.chips.c4{grid-template-columns:repeat(4,1fr)}
@@ -342,6 +343,7 @@ const ALLSETS = SETS.concat(PARTS);
 const partOf = course => (Array.isArray(course) && course[0]==='現代華') ? '現代華の部' : '生花の部';
 const COURSES = ['基本花型','現代華','生花','生活花'];
 const KATA = ['生花','盛花','投入','自由花'];
+const VKINDS = ['水盤','花器','籠'];   // 器の種類（仮）
 const MODES = {self:'自分で入れる', teacher:'先生が入れる', noline:'LINEなし'};
 const LIMIT = 200;
 const FEATURES = { zukan:false };  // 図鑑は今回の範囲外（2026-10-20）。true で戻る
@@ -414,7 +416,14 @@ const DEFAULTS = {
     {id:'e3',date:'2026-11-28',title:'忘年会',kind:'other',deadline:'2026-11-15',memo:'会費 5,000円',entries:['s3']}
   ],
   read: ['n2'],
-  kenkyu: { '2026-10-18': {s4:'furikae', s7:'absent'} },   // 研究会の日ごとの振替・欠席（書いていない人は参加）
+  kenkyu: { '2026-10-18': {s4:'furikae', s7:'absent'} },
+  vessels: [
+    {id:'v1',no:1,kind:'水盤',memo:'黒・丸',retired:false},{id:'v2',no:2,kind:'水盤',memo:'白・丸',retired:false},{id:'v3',no:3,kind:'水盤',memo:'黒・角',retired:false},
+    {id:'v4',no:4,kind:'水盤',memo:'青・楕円',retired:false},{id:'v5',no:5,kind:'水盤',memo:'銅・丸',retired:false},{id:'v6',no:6,kind:'花器',memo:'白・細口',retired:false},
+    {id:'v7',no:7,kind:'花器',memo:'黒・筒',retired:false},{id:'v8',no:8,kind:'花器',memo:'灰・壺',retired:false},{id:'v9',no:9,kind:'花器',memo:'緑・広口',retired:false},
+    {id:'v10',no:10,kind:'籠',memo:'茶・手付き',retired:false},{id:'v11',no:11,kind:'籠',memo:'茶・平',retired:false},{id:'v12',no:12,kind:'籠',memo:'黒・丸',retired:true}
+  ],
+  vesselRes: { '2026-10-18': {v2:'s2', v6:'s9', v10:'s4'} },   // 研究会の日 → 器 → 生徒   // 研究会の日ごとの振替・欠席（書いていない人は参加）
   notices: [
     {id:'n3',at:'2026-10-03 20:10',title:'11月の稽古日',text:'11月の稽古日をカレンダーに入れました。1日・5日・8日・12日です。15日は研究会です。',to:'all',count:12},
     {id:'n1',at:'2026-09-27 18:30',title:'10月の研究会',text:'10月18日（日）は研究会です。13時までに集まってください。持ち物は花ばさみと花器です。',to:'all',count:12},
@@ -441,6 +450,13 @@ function load(){
     for(const k of Object.keys(st.days)) if(!['open','closed','undecided','kenkyu'].includes(st.days[k])) delete st.days[k];
     if(!Object.keys(st.days).length) st.days = structuredClone(DEFAULTS.days);
     st.bookings = st.bookings.filter(b=>st.days[b.date]);
+    if(!Array.isArray(st.vessels)) st.vessels = structuredClone(DEFAULTS.vessels);
+    { const ids = new Set(), nos = new Set(); st.vessels = st.vessels.filter(v=>v && typeof v==='object').filter(v=>{ const n = parseInt(String(v.no).replace(/[０-９]/g, c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)), 10); if(!(n>=1) || nos.has(n)) return false; nos.add(n); v.no = n; if(!v.id || ids.has(v.id)) v.id = 'v' + Math.random().toString(36).slice(2,9); ids.add(v.id); v.kind = String(v.kind||VKINDS[0]); v.memo = String(v.memo||''); v.retired = !!v.retired; return true; }); }
+    if(!st.vesselRes || typeof st.vesselRes!=='object' || Array.isArray(st.vesselRes)) st.vesselRes = {};
+    for(const dk of Object.keys(st.vesselRes)){ const m = st.vesselRes[dk]; if(!/^\d{4}-\d{2}-\d{2}$/.test(dk) || !m || typeof m!=='object' || Array.isArray(m)){ delete st.vesselRes[dk]; continue; }
+      const used = new Set(); for(const vid of Object.keys(m)){ const sid = m[vid]; const ab = ((st.kenkyu||{})[dk]||{})[sid]==='absent';
+        if(!st.vessels.some(v=>v.id===vid) || !st.students.some(x=>x.id===sid) || used.has(sid) || ab) delete m[vid]; else used.add(sid); }
+      if(!Object.keys(m).length) delete st.vesselRes[dk]; }
     for(const n of st.notices) if(n.to!=='all' && !st.days[n.to]) n.to = 'all';
     const mig = v => v==='基礎' ? '基本花型' : v==='持ち込み' ? '花展の練習' : v;
     for(const x of st.students) if(Array.isArray(x.course)) x.course = x.course.map(mig);
@@ -496,7 +512,17 @@ const kSaturday = date => { const d = parse(date); const back = ((d.getDay() - 6
 const kOpen = date => TODAY <= kFriday(date);
 const kFurikaeOf = sat => Object.keys(S.days).filter(k=>S.days[k]==='kenkyu' && kSaturday(k)===sat);   // その土曜が振替日になる研究会
 const kAttendN = date => S.students.filter(st=>kStatus(date, st.id)==='attend').length;
-function setK(date, sid, v){ S.kenkyu = S.kenkyu || {}; const m = S.kenkyu[date] = S.kenkyu[date] || {}; if(v==='attend') delete m[sid]; else m[sid] = v; }
+function setK(date, sid, v){ S.kenkyu = S.kenkyu || {}; const m = S.kenkyu[date] = S.kenkyu[date] || {}; if(v==='attend') delete m[sid]; else m[sid] = v; if(v==='absent') setV(date, sid, null); }
+/* 器（研究会で借りる教室の器。番号で管理） */
+const vessel = id => (S.vessels||[]).find(v=>v.id===id);
+const vActive = () => (S.vessels||[]).filter(v=>!v.retired).sort((a,b)=>a.no-b.no);
+const vHolder = (date, vid) => ((S.vesselRes||{})[date]||{})[vid];
+const vOf = (date, sid) => { const m = (S.vesselRes||{})[date]||{}; return Object.keys(m).find(k=>m[k]===sid); };
+function setV(date, sid, vid){ S.vesselRes = S.vesselRes || {}; const m = S.vesselRes[date] = S.vesselRes[date] || {};
+  for(const k of Object.keys(m)) if(m[k]===sid) delete m[k];
+  const v = vid && vessel(vid); if(v && !v.retired && !m[vid]) m[vid] = sid;
+  if(!Object.keys(m).length) delete S.vesselRes[date]; }
+const vLabel = v => `<span class="num">${v.no}</span>番・${esc(v.kind)}`;
 const toLabel = to => to==='all' ? '全員' : fmtM(to) + (S.days[to]==='kenkyu' ? 'の参加者' : 'の予約者');
 function loadByHour(date, excludeId){
   const map = Object.fromEntries(HOURS.map(h=>[h,0]));
@@ -719,6 +745,9 @@ function renderKenkyuStudent(s){
     if(k==='attend') body += G('', R(parse(s).getDay()===0 ? '前日に振り替える' : `${fmtM(kSaturday(s))}に振り替える`,'',{data:`data-kfuri="${s}"`, cls:'tint'}) + R('欠席を連絡する','',{data:`data-kabs="${s}"`, cls:'tint'}), {gap:true});
     else body += G('', R('参加に戻す','',{data:`data-kback="${s}"`, cls:'tint'}), {gap:true});
   }
+  if(k!=='absent'){ const v = vessel(vOf(s, ME));
+    if(kOpen(s)) body += G('器', v ? R(vLabel(v), '', {data:`data-vres="${s}"`, chev:true}) : R('器を選ぶ', '', {data:`data-vres="${s}"`, cls:'tint'}));
+    else if(v) body += G('器', R(vLabel(v), '')); }
   return body + renderEvents(s);
 }
 function renderDayStudent(){
@@ -777,7 +806,9 @@ function renderKenkyuTeacher(s){
   const rows = S.students.map(st=>({st, k:kStatus(s, st.id)}));
   const fN = rows.filter(r=>r.k==='furikae').length, aN = rows.filter(r=>r.k==='absent').length;
   const right = [fN?`振替 <span class="num">${fN}人</span>`:'', aN?`欠席 <span class="num">${aN}人</span>`:''].filter(Boolean).join('・');
-  return G(`参加 <span class="num">${rows.length - fN - aN}人</span>`, rows.map(r=>R(`${esc(r.st.name)}${r.k!=='attend'?`　<span class="tag">${K_LABEL[r.k]}</span>`:''}`, '', {data:`data-kedit="${r.st.id}"`, chev:true})).join(''), {right});
+  const m = (S.vesselRes||{})[s]||{}; const held = (S.vessels||[]).filter(v=>m[v.id]).sort((a,b)=>a.no-b.no); const free = vActive().filter(v=>!m[v.id]).length;
+  const vHtml = G(`器 <span class="num">${held.length}個</span>`, held.map(v=>{ const sid = m[v.id]; return R(vLabel(v), `${esc(student(sid)?.name||'—')}${kStatus(s, sid)==='furikae'?'　<span class="tag">振替</span>':''}`, {data:`data-kedit="${sid}"`, chev:true}); }).join('') || R('予約はありません',''), {right:`空き <span class="num">${free}</span>`});
+  return G(`参加 <span class="num">${rows.length - fN - aN}人</span>`, rows.map(r=>R(`${esc(r.st.name)}${r.k!=='attend'?`　<span class="tag">${K_LABEL[r.k]}</span>`:''}`, '', {data:`data-kedit="${r.st.id}"`, chev:true})).join(''), {right}) + vHtml;
 }
 function renderDayTeacher(){
   const s = S.sel; if(!s) return '';
@@ -817,7 +848,7 @@ function renderMine(){
   const thisMonth = past.filter(b=>b.date.startsWith(TODAY.slice(0,7))).length;
   let html = header('予定') + `<div class="wrap">`;
   const evRow = e => `<div class="row"><button class="mid" data-goto="${e.date}"><div class="t1">${fmtMD(e.date)}</div><div class="t2">${kdot(evKind(e))}${esc(e.title)}</div>${e.deadline?`<div class="memo-line">申し込み期限 <span class="num">${fmtMD(e.deadline)}</span></div>`:''}</button>${applied(e,ME)&&e.deadline?'<span class="r">申し込み済み</span>':''}</div>`;
-  const kRow = k => `<div class="row"><button class="mid" data-goto="${k.date}"><div class="t1">${fmtMD(k.date)}</div><div class="t2">${kdot('kenkyu')}研究会</div>${kStatus(k.date,ME)==='furikae'?`<div class="memo-line">振替日 <span class="num">${fmtMD(kSaturday(k.date))}</span></div>`:''}</button><span class="r">${K_LABEL[kStatus(k.date,ME)]}</span></div>`;
+  const kRow = k => `<div class="row"><button class="mid" data-goto="${k.date}"><div class="t1">${fmtMD(k.date)}</div><div class="t2">${kdot('kenkyu')}研究会</div>${kStatus(k.date,ME)==='furikae'?`<div class="memo-line">振替日 <span class="num">${fmtMD(kSaturday(k.date))}</span></div>`:''}${kStatus(k.date,ME)!=='absent' && vessel(vOf(k.date,ME))?`<div class="memo-line">器 <span class="num">${vessel(vOf(k.date,ME)).no}</span>番</div>`:''}</button><span class="r">${K_LABEL[kStatus(k.date,ME)]}</span></div>`;
   html += `<div class="sec" style="margin-top:0"><div class="rows">${rows.map(b=> b._event ? evRow(b) : b._kenkyu ? kRow(b) : b._ghost ? ghostRow(fmtMD(b.date), b.id) : `<div class="row"><button class="mid" data-goto="${b.date}"><div class="t1">${fmtMD(b.date)}</div><div class="t2">${kdot(isKenkyu(b.date)?'kenkyu':'open')}${esc(b.set)}・<span class="num">${b.hour}時ごろ</span>${b.absent&&isBookable(b.date)?'・欠席':''}${b.proxy?'・先生が入力':''}</div>${wishesOf(b).length?`<div class="memo-line">${esc(wishesOf(b).join('・'))}</div>`:''}</button>${!isLessonState(b.date)?'<span class="r">休み</span>':isBookable(b.date)?`<button class="act danger" data-cancel="${b.id}">キャンセル</button>`:`<span class="r">${b.absent?'欠席':'確定'}</span>`}</div>`).join('') || '<div class="empty">予約はありません。</div>'}</div></div>`;
   html += `<div class="sec"><h4>出席</h4><dl class="kv"><dt>今月</dt><dd class="num">${thisMonth}回</dd><dt>累計</dt><dd class="num">${past.length}回</dd></dl></div>`;
   return html + `</div>`;
@@ -1000,6 +1031,9 @@ function renderRoster(){
   html += `<div class="search"><input type="search" data-rsearch value="${esc(S.rq||'')}" placeholder="名前で探す"></div>`;
   html += `<div class="sec" style="margin-top:12px"><h4>生徒 <span class="num">${S.students.length}人</span></h4><div class="rows" id="rosterRows">${rosterRows()}</div></div>`;
   html += S.newStudent===undefined ? `<div class="actions"><button class="btn ghost" data-studentnew="1">生徒を追加する</button></div>` : `<div class="sec"><h4>生徒を追加する</h4><div class="inline"><input data-newstudent value="${esc(S.newStudent)}" placeholder="名前"><button class="btn sm" data-studentadd="1">追加する</button></div></div>`;
+  const vs = (S.vessels||[]).slice().sort((a,b)=>a.no-b.no);
+  html += `<div class="sec"><h4>器 <span class="num">${vs.filter(v=>!v.retired).length}個</span></h4><div class="rows">${vs.map(v=>`<button class="row" data-vedit="${v.id}"><div class="mid"><div class="t1"><span class="num">${v.no}</span>番　${esc(v.kind)}</div>${v.memo?`<div class="t2">${esc(v.memo)}</div>`:''}</div>${v.retired?'<span class="r">休止</span>':''}<span class="chev">›</span></button>`).join('') || '<div class="empty">器はまだありません。</div>'}</div></div>`;
+  html += `<div class="actions"><button class="btn ghost" data-vnew="1">器を追加する</button></div>`;
   return html + `</div>`;
 }
 function renderStudentPage(v){
@@ -1103,11 +1137,72 @@ function openKenkyu(date, sid){
     el.innerHTML = `<div class="sheet-wrap"><div class="sheet-bg" data-close="1"></div><div class="sheet">
     <div class="sheet-head"><button data-close="1">閉じる</button><h3 class="t">${esc(student(sid)?.name)}さん・${fmtM(date)}</h3><span></span></div>
     ${G('研究会', ['attend','furikae','absent'].map(v=>R(K_LABEL[v], '', {data:`data-kset="${v}"`, check: k===v})).join(''))}
+    ${k==='absent' ? '' : isPast(date) ? (vessel(vOf(date, sid)) ? G('器', R(vLabel(vessel(vOf(date, sid))), '')) : '') : G('器', vessel(vOf(date, sid)) ? R(vLabel(vessel(vOf(date, sid))), '', {data:'data-kv="1"', chev:true}) : R('器を選ぶ', '', {data:'data-kv="1"', cls:'tint'}))}
     <div style="height:calc(24px + env(safe-area-inset-bottom,0px))"></div></div></div>`; };
   draw();
-  el.onclick = e => { if(Date.now() < lockUntil) return; const t = e.target.closest('[data-close],[data-kset]'); if(!t) return;
+  el.onclick = e => { if(Date.now() < lockUntil) return; const t = e.target.closest('[data-close],[data-kset],[data-kv]'); if(!t) return;
     if(t.dataset.close){ closeSheetUI(); return; }
+    if(t.dataset.kv){ closeSheetUI(); lockBriefly(); setTimeout(()=>openVessel(date, sid), 320); return; }
     setK(date, sid, t.dataset.kset); save(); closeSheetUI(); keep(); render(); toast(`${student(sid).name}さんを${K_LABEL[t.dataset.kset]}にしました`); };
+}
+function openVessel(date, sid){
+  const el = document.getElementById('sheet'); openSheet();
+  const teacher = S.role==='teacher';
+  const draw = () => { const m = (S.vesselRes||{})[date]||{}; const mine = vOf(date, sid); const list = vActive(); const free = list.filter(v=>!m[v.id]).length;
+    const rows = R('なし', '', {data:'data-vpick=""', check: !mine}) + list.map(v=>{ const h = m[v.id];
+      if(h && h!==sid) return R(`<span class="num">${v.no}</span>番`, teacher ? esc(student(h)?.name||'—') : '予約済み', {sub:`${esc(v.kind)}${v.memo?'・'+esc(v.memo):''}`, cls:'off'});
+      return R(`<span class="num">${v.no}</span>番`, '', {sub:`${esc(v.kind)}${v.memo?'・'+esc(v.memo):''}`, data:`data-vpick="${v.id}"`, check: mine===v.id}); }).join('');
+    el.innerHTML = `<div class="sheet-wrap"><div class="sheet-bg" data-close="1"></div><div class="sheet">
+    <div class="sheet-head"><button data-close="1">閉じる</button><h3 class="t">${teacher ? `${esc(student(sid)?.name)}さん・` : '器・'}${fmtM(date)}</h3><span></span></div>
+    ${G('器', rows, {right:`空き <span class="num">${free}</span>`})}
+    <div style="height:calc(24px + env(safe-area-inset-bottom,0px))"></div></div></div>`; };
+  draw();
+  el.onclick = e => { if(Date.now() < lockUntil) return; const t = e.target.closest('[data-close],[data-vpick]'); if(!t) return;
+    if(t.dataset.close){ closeSheetUI(); return; }
+    if(isPast(date) || (!teacher && !kOpen(date))){ closeSheetUI(); return; }
+    if(kStatus(date, sid)==='absent'){ closeSheetUI(); return; }
+    const vid = t.dataset.vpick || null, prev = vOf(date, sid);
+    if(vid === (prev||null)){ closeSheetUI(); return; }
+    if(vid && vHolder(date, vid)){ toast('この器は予約済みです'); draw(); return; }
+    setV(date, sid, vid); save(); closeSheetUI(); keep(); render();
+    const nm = student(sid)?.name;
+    if(vid) toast(teacher ? `${nm}さんに${vessel(vid).no}番の器を入れました` : `${vessel(vid).no}番の器を予約しました`);
+    else toast(teacher ? `${nm}さんの器の予約を取り消しました` : '器の予約を取り消しました', () => { if(prev && (teacher || kOpen(date)) && !isPast(date) && !vHolder(date, prev) && kStatus(date, sid)!=='absent'){ setV(date, sid, prev); save(); render(); } });
+  };
+}
+function openVesselEdit(id){
+  const ex = id ? vessel(id) : null; if(id && !ex) return;
+  const maxNo = Math.max(0, ...(S.vessels||[]).map(v=>v.no));
+  const d = ex ? {no:String(ex.no), kind:ex.kind, memo:ex.memo} : {no:String(maxNo+1), kind:VKINDS[0], memo:''};
+  const el = document.getElementById('sheet'); openSheet();
+  const digits = () => String(d.no).replace(/[０-９]/g, c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).trim();
+  const num = () => /^\d{1,3}$/.test(digits()) ? parseInt(digits(), 10) : NaN;
+  const ok = () => num() >= 1;
+  const draw = () => {
+    let sec = G('番号', `<label class="cellrow input"><input data-vno inputmode="numeric" pattern="[0-9]*" value="${esc(d.no)}"></label>`);
+    sec += G('種類', VKINDS.map(k=>R(esc(k), '', {data:`data-vkind="${esc(k)}"`, check: d.kind===k})).join(''));
+    sec += G('メモ', `<label class="cellrow input"><input data-vmemo value="${esc(d.memo)}" placeholder="例: 黒・丸"></label>`);
+    if(ex) sec += G('', ex.retired ? R('貸し出しに戻す','',{data:'data-vretire="0"', cls:'tint'}) : R('休止にする','',{data:'data-vretire="1"', cls:'danger'}), {gap:true});
+    el.innerHTML = `<div class="sheet-wrap"><div class="sheet-bg" data-close="1"></div><div class="sheet">
+      <div class="sheet-head"><button data-close="1">閉じる</button><h3 class="t">${ex?'器':'器を追加'}</h3><span></span></div>${sec}
+      <div class="sheet-foot"><div class="sum"></div><button class="btn" data-vsave="1" ${ok()?'':'disabled'}>${ex?'保存する':'追加する'}</button></div></div></div>`;
+  };
+  draw();
+  el.oninput = e => { const t = e.target; if(t.dataset.vno!==undefined) d.no = t.value; if(t.dataset.vmemo!==undefined) d.memo = t.value; const b = el.querySelector('[data-vsave]'); if(b) b.disabled = !ok(); };
+  el.onclick = e => { if(Date.now() < lockUntil) return; const t = e.target.closest('[data-close],[data-vkind],[data-vretire],[data-vsave]'); if(!t || t.disabled) return;
+    if(t.dataset.close){ closeSheetUI(); return; }
+    if(t.dataset.vkind){ d.kind = t.dataset.vkind; draw(); return; }
+    if(t.dataset.vretire !== undefined){
+      if(t.dataset.vretire==='1'){ if(Object.keys(S.vesselRes||{}).some(dk=>dk>=TODAY && (S.vesselRes[dk]||{})[ex.id])){ toast('予約が入っているため休止にできません'); return; }
+        ex.retired = true; save(); closeSheetUI(); keep(); render(); toast(`${ex.no}番を休止にしました`, () => { ex.retired = false; save(); render(); }); }
+      else { ex.retired = false; save(); closeSheetUI(); keep(); render(); toast(`${ex.no}番を貸し出しに戻しました`); }
+      return; }
+    if(t.dataset.vsave){ if(!ok()) return; const n = num();
+      if((S.vessels||[]).some(v=>v.no===n && v!==ex)){ toast(`${n}番はすでにあります`); return; }
+      const v = {no:n, kind:d.kind, memo:String(d.memo||'').trim()};
+      if(ex) Object.assign(ex, v); else { S.vessels = S.vessels || []; S.vessels.push({id:'v'+uid(), ...v, retired:false}); }
+      save(); closeSheetUI(); keep(); render(); toast(ex ? `${n}番の器を保存しました` : `${n}番の器を追加しました`); }
+  };
 }
 function openAbsent(id){
   const b = S.bookings.find(x=>x.id===id); if(!b) return;
@@ -1247,6 +1342,8 @@ app.addEventListener('click', e => {
   if(D.rmday){ if(locked()) return; const s = D.rmday, prev = S.days[s]; if(!prev || ruleOf(s)) return;
     if(S.bookings.some(b=>b.date===s)){ toast('予約が入っているため外せません'); return; }
     if(Object.keys((S.kenkyu||{})[s]||{}).length){ toast('振替・欠席の連絡があるため外せません'); return; }
+    if(prev==='kenkyu' && Object.keys((S.vesselRes||{})[s]||{}).length){ toast('器の予約があるため外せません'); return; }
+    if(S.vesselRes) delete S.vesselRes[s];
     delete S.days[s]; delete S.draft[s]; S.ghosts = (S.ghosts||[]).filter(g=>g.b.date!==s); S.lateCancels = (S.lateCancels||[]).filter(c=>c.date!==s); keep(); save(); render(); toast(`${fmtM(s)}を稽古日から外しました`, () => { S.days[s] = prev; save(); render(); }); return; }
   if(D.state){ if(locked()) return; const s = S.sel, prev = S.days[s]; if(prev===D.state) return; if(D.state==='kenkyu' && parse(s).getDay()!==0) return; S.days[s] = D.state; keep(); save(); render(); toast(`${fmtM(s)}を${STATE_LABEL[D.state]}にしました`, () => { S.days[s] = prev; save(); render(); }); return; }
   if(D.proxy){ lockBriefly(); openProxy({date:D.proxy}); return; }
@@ -1297,6 +1394,9 @@ app.addEventListener('click', e => {
   if(D.kabs){ lockBriefly(); const s = D.kabs; if(!kOpen(s)) return; openAction('研究会の欠席', fmtMD(s), '', '欠席を連絡する', 'tint', () => { if(!kOpen(s)) return; setK(s, ME, 'absent'); keep(); save(); render(); toast(`${fmtM(s)}の欠席を連絡しました`); }); return; }
   if(D.kback){ if(locked()) return; const s = D.kback; if(!kOpen(s)) return; setK(s, ME, 'attend'); keep(); save(); render(); toast(`${fmtM(s)}の研究会に参加します`); return; }
   if(D.kedit){ lockBriefly(); openKenkyu(S.sel, D.kedit); return; }
+  if(D.vres){ lockBriefly(); if(!kOpen(D.vres) || kStatus(D.vres, ME)==='absent') return; openVessel(D.vres, ME); return; }
+  if(D.vedit){ lockBriefly(); openVesselEdit(D.vedit); return; }
+  if(D.vnew){ lockBriefly(); openVesselEdit(null); return; }
   if(D.evnew){ lockBriefly(); openEvent({date:D.evnew}); return; }
   if(D.evedit){ lockBriefly(); openEvent({id:D.evedit}); return; }
   if(D.evapply){ if(locked()) return; const e = (S.events||[]).find(x=>x.id===D.evapply); if(!e || !canApply(e)) return; const me = applied(e, ME);
