@@ -266,6 +266,10 @@ h3.t{font-size:17px;font-weight:600;line-height:1.3}
 .inline{display:flex;gap:8px;margin-top:8px}
 .inline input{flex:1}
 .empty{padding:12px 16px;color:var(--text-2);font-size:15px}
+.soon{display:flex;flex-direction:column;align-items:center;gap:6px;padding:96px 16px;text-align:center}
+.soon svg{width:56px;height:56px;fill:none;stroke:var(--text-3);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;margin-bottom:10px}
+.soon .t{font-size:20px;font-weight:700}
+.soon .s{font-size:15px;color:var(--text-2)}
 .rows .empty{background:var(--surface)}
 .ph{position:relative;background:var(--fill);aspect-ratio:4/5;overflow:hidden;border-radius:var(--r-ctl)}
 .ph img{width:100%;height:100%;object-fit:cover;display:block}
@@ -346,7 +350,7 @@ const KATA = ['生花','盛花','投入','自由花'];
 const VKINDS = ['水盤','花器','籠'];   // 器の種類（仮）
 const MODES = {self:'自分で入れる', teacher:'先生が入れる', noline:'LINEなし'};
 const LIMIT = 200;
-const FEATURES = { zukan:false };  // 図鑑は今回の範囲外（2026-10-20）。true で戻る
+const FEATURES = { zukan:false, photo:false };  // 図鑑は今回の範囲外（2026-10-20）。photo＝写真の記録は初版では準備中（2026-12-12）。true で戻る
 const STATE_LABEL = {open:'お稽古', closed:'休み', undecided:'未定', kenkyu:'研究会'};
 const WD = ['日','月','火','水','木','金','土'];
 const ME = 's1';
@@ -856,6 +860,7 @@ function renderMine(){
 
 /* ---- 記録（S4） ---- */
 function renderRec(){
+  if(!FEATURES.photo) return header('記録') + `<div class="wrap"><div class="soon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.5"/><path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4"/></svg><div class="t">作品の写真</div><div class="s">準備中</div></div></div>`;
   const mine = S.records.filter(r=>r.sid===ME).sort((a,b)=>b.date.localeCompare(a.date));
   const attended = S.bookings.filter(b=>b.sid===ME && b.date <= TODAY && !b.absent).map(b=>b.date);
   const missing = attended.filter(d=>!mine.some(r=>r.date===d));
@@ -1044,7 +1049,7 @@ function renderStudentPage(v){
   if(FEATURES.zukan) html += `<div class="sec"><h4>図鑑での名前</h4><div class="seg"><button data-display="name" class="${st.display==='name'?'on':''}">名前を出す</button><button data-display="none" class="${st.display==='none'?'on':''}">出さない</button></div></div>`;
   html += `<div class="sec"><h4>課程</h4><div class="pill">${COURSES.map(c=>`<button data-course="${c}" class="${st.course.includes(c)?'on':''}">${c}</button>`).join('')}</div></div>`;
   html += `<div class="sec"><div class="sec-head"><h4>これから</h4><button class="btn sm" data-proxysid="${st.id}">予約を入れる</button></div><div class="rows">${up.map(b=>`<div class="row"><div class="mid"><div class="t1">${fmtMD(b.date)}</div><div class="t2">${esc(b.set)}・<span class="num">${b.hour}時ごろ</span>${b.absent?'　<span class="tag">欠席</span>':''}${b.proxy?'　<span class="tag">先生が入力</span>':''}</div>${wishesOf(b).length?`<div class="memo-line">${esc(wishesOf(b).join('・'))}</div>`:''}</div></div>`).join('')||'<div class="empty">予約はありません。</div>'}</div></div>`;
-  html += `<div class="sec"><h4>記録</h4><div class="grid3">${recs.map(r=>`<button class="card" data-recedit="${r.id}">${photoHtml(r.photo)}<div class="cap"><div class="m">${fmtM(r.date)}</div></div></button>`).join('')}</div>${recs.length?'':'<div class="empty">記録はまだありません。</div>'}</div>`;
+  if(FEATURES.photo) html += `<div class="sec"><h4>記録</h4><div class="grid3">${recs.map(r=>`<button class="card" data-recedit="${r.id}">${photoHtml(r.photo)}<div class="cap"><div class="m">${fmtM(r.date)}</div></div></button>`).join('')}</div>${recs.length?'':'<div class="empty">記録はまだありません。</div>'}</div>`;
   return html + `</div>`;
 }
 
@@ -1356,6 +1361,7 @@ app.addEventListener('click', e => {
   if(D.mode){ student(S.view.id).mode = D.mode; keep(); save(); render(); return; }
   if(D.course){ const st = student(S.view.id); st.course = st.course.includes(D.course) ? st.course.filter(c=>c!==D.course) : [...st.course, D.course]; keep(); save(); render(); return; }
   /* 記録 */
+  if((D.recnew || D.recedit) && !FEATURES.photo) return;
   if(D.recnew){ const b = S.bookings.find(x=>x.sid===ME && x.date===D.recnew); const r = {id:uid(),date:D.recnew,sid:ME,set:b?.set||'',photo:null,materials:[],kata:'',note:'',inZukan:true,by:''}; S.records.push(r); go({name:'recEdit', id:r.id}); return; }
   if(D.recedit){ go({name:'recEdit', id:D.recedit, from:S.view}); return; }
   if(D.photo){ photoTarget = D.photo; fileInput.click(); return; }
