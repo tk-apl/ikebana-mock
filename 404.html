@@ -360,6 +360,24 @@ function ruleState(y, m, d){ const g = new Date(y, m-1, d).getDay(), n = Math.ce
 const ruleOf = s => { const [y,m,d] = s.split('-').map(Number); return ruleState(y, m, d); };
 function ruleDays(){ const o = {}; for(const [y,m] of [[2026,10],[2026,11]]){ const n = new Date(y, m, 0).getDate(); for(let d=1; d<=n; d++){ const v = ruleState(y, m, d); if(v) o[`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`] = v; } } return o; }
 const SCHED_V = 2;
+/* 見本: 出席の履歴に使う、前の11か月分の日程と予約 */
+const HIST_V = 1;
+const ATT_MONTHS = 12;
+const lastMonths = n => { const [y,m] = TODAY.split('-').map(Number); return Array.from({length:n}, (_,i)=>{ const x = new Date(y, m-1-i, 1); return [x.getFullYear(), x.getMonth()+1]; }); };
+function histDays(){ const o = {}; for(const [y,m] of lastMonths(ATT_MONTHS).slice(1)){ const n = new Date(y, m, 0).getDate(); for(let d=1; d<=n; d++){ const v = ruleState(y, m, d); if(v) o[`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`] = v; } } return o; }
+function histRows(students){
+  const bookings = [], kenkyu = {}, days = histDays();
+  Object.keys(days).forEach((date, di) => students.forEach((st, si) => {
+    const h = (Math.imul(si*97 + di*13 + 5, 2654435761) >>> 8), n = h % 10;
+    if(days[date]==='kenkyu'){ if(n===1 || n===7) (kenkyu[date] = kenkyu[date] || {})[st.id] = n===1 ? 'absent' : 'furikae'; return; }
+    if(n >= 6) return;
+    const set = SETS.includes((st.course||[])[0]) ? st.course[0] : SETS[0];
+    const b = {id:`h-${date}-${st.id}`, date, sid:st.id, hour:HOURS[(si*2)%10], set};
+    if((h >>> 4) % 12 === 0) b.absent = true;
+    bookings.push(b);
+  }));
+  return {days, bookings, kenkyu};
+}
 const DEFAULTS = {
   schedV: SCHED_V,
   days: Object.assign(ruleDays(), {'2026-10-11':'closed', '2026-10-15':'open'}),   // 見本: 10/11 を休みにして、代わりに 10/15 を足した
@@ -453,6 +471,7 @@ function load(){
     if(!st.days || typeof st.days!=='object' || Array.isArray(st.days)) st.days = {};
     for(const k of Object.keys(st.days)) if(!['open','closed','undecided','kenkyu'].includes(st.days[k])) delete st.days[k];
     if(!Object.keys(st.days).length) st.days = structuredClone(DEFAULTS.days);
+    if(o.histV !== HIST_V || o.schedV !== SCHED_V) addHist(st);
     st.bookings = st.bookings.filter(b=>st.days[b.date]);
     if(!Array.isArray(st.vessels)) st.vessels = structuredClone(DEFAULTS.vessels);
     { const ids = new Set(), nos = new Set(); st.vessels = st.vessels.filter(v=>v && typeof v==='object').filter(v=>{ const n = parseInt(String(v.no).replace(/[０-９]/g, c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)), 10); if(!(n>=1) || nos.has(n)) return false; nos.add(n); v.no = n; if(!v.id || ids.has(v.id)) v.id = 'v' + Math.random().toString(36).slice(2,9); ids.add(v.id); v.kind = String(v.kind||VKINDS[0]); v.memo = String(v.memo||''); v.retired = !!v.retired; return true; }); }
@@ -470,8 +489,10 @@ function load(){
     for(const k of Object.keys(st.draft)){ const dr = st.draft[k]; if(dr && typeof dr==='object') dr.set = mig(dr.set); else delete st.draft[k]; }
     for(const n of st.notices){ if(!String(n.title||'').trim()) n.title = String(n.text||'').trim().split(/[。\n]/)[0].trim().slice(0,24) || 'お知らせ'; }
     return st; } } }catch(e){}
+  addHist(def);
   return def;
 }
+function addHist(st){ const h = histRows(DEFAULTS.students.filter(x=>st.students.some(y=>y && y.id===x.id))), ids = new Set(st.bookings.map(b=>b.id)); st.days = Object.assign(h.days, st.days); st.bookings = st.bookings.concat(h.bookings.filter(b=>!ids.has(b.id))); st.kenkyu = Object.assign(h.kenkyu, st.kenkyu || {}); st.histV = HIST_V; }
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast('保存できません'); } }
 const uid = () => Math.random().toString(36).slice(2,9);
 
@@ -511,6 +532,13 @@ const bookingsOf = date => S.days[date]==='kenkyu' ? [] : S.bookings.filter(b=>b
 const myBooking = date => S.days[date]==='kenkyu' ? undefined : S.bookings.find(b=>b.date===date && b.sid===ME);
 const kStatus = (date, sid) => ((S.kenkyu||{})[date]||{})[sid] || 'attend';
 const K_LABEL = {attend:'参加', furikae:'振替', absent:'欠席'};
+/* 出席: 終わったお稽古の日の予約のうち、欠席でないもの。研究会は別に数える */
+function attOf(sid, ym){
+  const past = Object.keys(S.days).filter(k=>k.startsWith(ym) && isPast(k)).sort();
+  const rows = S.bookings.filter(b=>b.sid===sid && b.date.startsWith(ym) && isPast(b.date) && S.days[b.date]==='open').sort((a,b)=>a.date.localeCompare(b.date));
+  return {rows, n: rows.filter(b=>!b.absent).length, absent: rows.filter(b=>b.absent).length, kenkyu: past.filter(k=>S.days[k]==='kenkyu'), free: past.filter(k=>S.days[k]==='open' && !rows.some(b=>b.date===k))};
+}
+const fmtYM = ym => { const [y,m] = ym.split('-').map(Number); return `${y}年${m}月`; };
 const kFriday = date => { const d = parse(date); const back = ((d.getDay() - 5 + 7) % 7) || 7; return ymd(addDays(d, -back)); };   // 振替・欠席の受付は前の金曜まで
 const kSaturday = date => { const d = parse(date); const back = ((d.getDay() - 6 + 7) % 7) || 7; return ymd(addDays(d, -back)); };   // 振替は前日の土曜
 const kOpen = date => TODAY <= kFriday(date);
@@ -552,7 +580,7 @@ let render = function(){
   document.getElementById('tabbar').innerHTML = tabs.map(([k,n])=>`<button data-tab="${k}" class="${S.tab===k?'on':''}">${n}${k==='notice'&&un?`<span class="badge num" aria-label="未読 ${un}件">${un}</span>`:''}</button>`).join('');
   let html = '';
   const v = S.view;
-  if(v){ html = ({recEdit:renderRecEdit, wikiItem:renderWikiItem, wikiEdit:renderWikiEdit, sample:renderSample, studentPage:renderStudentPage, noticeNew:renderNoticeNew, noticeItem:renderNoticeItem})[v.name](v); }
+  if(v){ html = ({recEdit:renderRecEdit, wikiItem:renderWikiItem, wikiEdit:renderWikiEdit, sample:renderSample, studentPage:renderStudentPage, attMonth:renderAttMonth, noticeNew:renderNoticeNew, noticeItem:renderNoticeItem})[v.name](v); }
   else { html = ({cal:renderCalView, mine:renderMine, rec:renderRec, wiki:renderWiki, notice:renderNotice, order:renderOrder, roster:renderRoster})[S.tab](); }
   app.innerHTML = html + renderDev();
   document.body.classList.toggle('has-bar', !!app.querySelector('.bar-fixed'));
@@ -848,7 +876,7 @@ function renderMine(){
   const kd = Object.keys(S.days).filter(k=>S.days[k]==='kenkyu' && k>=TODAY && !up.some(b=>b.date===k)).map(k=>({date:k, _kenkyu:true}));
   const ev = (S.events||[]).filter(e=>e.date>=TODAY).map(e=>({...e, _event:true}));
   const rows = up.concat(gh, kd, ev).sort((a,b)=>a.date.localeCompare(b.date) || (a._event?1:0)-(b._event?1:0));
-  const past = S.bookings.filter(b=>b.sid===ME && isPast(b.date) && !b.absent);
+  const past = S.bookings.filter(b=>b.sid===ME && isPast(b.date) && S.days[b.date]==='open' && !b.absent);
   const thisMonth = past.filter(b=>b.date.startsWith(TODAY.slice(0,7))).length;
   let html = header('予定') + `<div class="wrap">`;
   const evRow = e => `<div class="row"><button class="mid" data-goto="${e.date}"><div class="t1">${fmtMD(e.date)}</div><div class="t2">${kdot(evKind(e))}${esc(e.title)}</div>${e.deadline?`<div class="memo-line">申し込み期限 <span class="num">${fmtMD(e.deadline)}</span></div>`:''}</button>${applied(e,ME)&&e.deadline?'<span class="r">申し込み済み</span>':''}</div>`;
@@ -862,7 +890,7 @@ function renderMine(){
 function renderRec(){
   if(!FEATURES.photo) return header('記録') + `<div class="wrap"><div class="soon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.5"/><path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4"/></svg><div class="t">作品の写真</div><div class="s">準備中</div></div></div>`;
   const mine = S.records.filter(r=>r.sid===ME).sort((a,b)=>b.date.localeCompare(a.date));
-  const attended = S.bookings.filter(b=>b.sid===ME && b.date <= TODAY && !b.absent).map(b=>b.date);
+  const attended = S.bookings.filter(b=>b.sid===ME && b.date <= TODAY && !b.absent && !String(b.id).startsWith('h-')).map(b=>b.date);
   const missing = attended.filter(d=>!mine.some(r=>r.date===d));
   let html = header('記録') + `<div class="wrap">`;
   if(missing.length){ html += `<div class="box" style="margin-top:0"><div class="lbl">写真なし</div>${missing.map(d=>`<button class="row" data-recnew="${d}"><div class="mid"><div class="t1">${fmtMD(d)}</div></div><span class="r">記録する</span></button>`).join('')}</div>`; }
@@ -1049,7 +1077,18 @@ function renderStudentPage(v){
   if(FEATURES.zukan) html += `<div class="sec"><h4>図鑑での名前</h4><div class="seg"><button data-display="name" class="${st.display==='name'?'on':''}">名前を出す</button><button data-display="none" class="${st.display==='none'?'on':''}">出さない</button></div></div>`;
   html += `<div class="sec"><h4>課程</h4><div class="pill">${COURSES.map(c=>`<button data-course="${c}" class="${st.course.includes(c)?'on':''}">${c}</button>`).join('')}</div></div>`;
   html += `<div class="sec"><div class="sec-head"><h4>これから</h4><button class="btn sm" data-proxysid="${st.id}">予約を入れる</button></div><div class="rows">${up.map(b=>`<div class="row"><div class="mid"><div class="t1">${fmtMD(b.date)}</div><div class="t2">${esc(b.set)}・<span class="num">${b.hour}時ごろ</span>${b.absent?'　<span class="tag">欠席</span>':''}${b.proxy?'　<span class="tag">先生が入力</span>':''}</div>${wishesOf(b).length?`<div class="memo-line">${esc(wishesOf(b).join('・'))}</div>`:''}</div></div>`).join('')||'<div class="empty">予約はありません。</div>'}</div></div>`;
+  html += `<div class="sec"><h4>出席</h4><div class="rows">${lastMonths(ATT_MONTHS).map(([y,m])=>{ const ym = `${y}-${pad(m)}`, o = attOf(st.id, ym); const sub = [o.absent?`欠席 <span class="num">${o.absent}回</span>`:'', ...o.kenkyu.map(k=>`研究会 ${K_LABEL[kStatus(k, st.id)]}`)].filter(Boolean).join('・'); return `<button class="row" data-attm="${ym}"><div class="mid"><div class="t1 num">${fmtYM(ym)}</div>${sub?`<div class="t2">${sub}</div>`:''}</div><span class="r num">${o.n}回</span><span class="chev">›</span></button>`; }).join('')}</div></div>`;
   if(FEATURES.photo) html += `<div class="sec"><h4>記録</h4><div class="grid3">${recs.map(r=>`<button class="card" data-recedit="${r.id}">${photoHtml(r.photo)}<div class="cap"><div class="m">${fmtM(r.date)}</div></div></button>`).join('')}</div>${recs.length?'':'<div class="empty">記録はまだありません。</div>'}</div>`;
+  return html + `</div>`;
+}
+
+function renderAttMonth(v){
+  const st = student(v.id), o = attOf(v.id, v.ym);
+  const list = o.rows.map(b=>({date:b.date, html:`<button class="row" data-pedit="${b.id}"><div class="mid"><div class="t1">${fmtMD(b.date)}</div><div class="t2">${esc(b.set)}${b.proxy?'・先生が入力':''}</div></div><span class="r">${b.absent?'欠席':'出席'}</span><span class="chev">›</span></button>`}))
+    .concat(o.kenkyu.map(k=>({date:k, html:`<button class="row" data-attk="${k}"><div class="mid"><div class="t1">${fmtMD(k)}</div><div class="t2">研究会</div></div><span class="r">${K_LABEL[kStatus(k, v.id)]}</span><span class="chev">›</span></button>`})))
+    .sort((a,b)=>a.date.localeCompare(b.date));
+  let html = header('', '', st.name) + `<div class="wrap"><h2 class="t">${fmtYM(v.ym)}</h2>`;
+  html += `<div class="sec"><div class="sec-head"><h4>出席 <span class="num">${o.n}回</span></h4>${o.free.length?`<button class="btn sm" data-attadd="1">出席を足す</button>`:''}</div><div class="rows">${list.map(x=>x.html).join('') || '<div class="empty">お稽古はありません。</div>'}</div></div>`;
   return html + `</div>`;
 }
 
@@ -1074,10 +1113,11 @@ function proxyNames(d){
 }
 function openProxy(opts){
   const eb = opts.edit ? S.bookings.find(x=>x.id===opts.edit) : null; if(opts.edit && !eb) return;
+  const att = !!(S.view && S.view.name==='attMonth');   // 出席の画面から開いたとき
   const fixedDate = eb ? eb.date : (opts.date || null), fixedSid = eb ? eb.sid : (opts.sid || null);
   const d = {date:fixedDate, sid:fixedSid, set:null, hour:null, memo:'', period:null, flower:null, absent:false};
   if(eb){ Object.assign(d, {set:eb.set, hour:eb.hour, memo:eb.memo||'', flower: eb.flower ? {...eb.flower} : null, absent: !!eb.absent, setTouched:true, hourTouched:true}); }
-  else if(fixedSid){ d.set = defaultSet(fixedSid, fixedDate) || null; d.hour = defaultHour(fixedSid) || null; }
+  else if(fixedSid){ d.set = defaultSet(fixedSid, fixedDate) || null; d.hour = defaultHour(fixedSid) || (att ? HOURS[0] : null); }
   const el = document.getElementById('sheet'); openSheet();
   el.oninput = e => { if(e.target.dataset.pmemo !== undefined) d.memo = e.target.value; if(e.target.dataset.psearch !== undefined){ d.q = e.target.value; const box = el.querySelector('#psNames'); if(box) box.innerHTML = proxyNames(d); } };
   const draw = () => {
@@ -1087,7 +1127,7 @@ function openProxy(opts){
     const title = eb ? `${esc(student(eb.sid)?.name)}さん・${fmtM(eb.date)}` : fixedDate ? fmtMD(fixedDate) : `${esc(student(fixedSid).name)}さん`;
     let sec = '';
     if(!fixedDate){
-      const dates = Object.keys(S.days).filter(k=>S.days[k]==='open' && k>=TODAY && !S.bookings.some(b=>b.date===k && b.sid===fixedSid)).sort();
+      const dates = opts.ym ? attOf(fixedSid, opts.ym).free : Object.keys(S.days).filter(k=>S.days[k]==='open' && k>=TODAY && !S.bookings.some(b=>b.date===k && b.sid===fixedSid)).sort();
       sec += G('日付', dates.map(k=>R(fmtMD(k), S.days[k]==='kenkyu'?'研究会':'', {data:`data-pdate="${k}"`, check: d.date===k})).join('') || R('入れられる日がありません',''));
     }
     if(eb && !isBookable(eb.date)) sec += `<div class="group-h"><span>出欠</span></div><div class="segc"><button data-pabs="0" class="${!d.absent?'on':''}">出席</button><button data-pabs="1" class="${d.absent?'on':''}">欠席</button></div>`;
@@ -1095,14 +1135,14 @@ function openProxy(opts){
       sec += `<div class="group-h"><span>名前</span></div><div class="group"><label class="cellrow input"><input type="search" data-psearch value="${esc(d.q||'')}" placeholder="名前で探す"></label></div><div class="group" id="psNames" style="margin-top:8px">${proxyNames(d)}</div>`;
     }
     sec += G(setLabel(d.date), setsFor(d.date).map(x=>R(esc(x), '', {data:`data-pset="${esc(x)}"`, check: d.set===x})).join(''));
-    sec += `<div class="group-h"><span>来る時間</span><span class="gh-r">席 ${SEATS}</span></div>` + timeSegments(by, d.hour, d.period, 'data-phour', 'data-pperiod');
-    sec += flowerPicker(d.set, d.flower, 'data-pfitem', 'data-pfcount');
-    sec += G('備考', `<label class="cellrow input"><input data-pmemo value="${esc(d.memo||'')}" placeholder="${d.set==='花展の練習'?'例: 持ち込む花材':''}"></label>`);
-    const sum = fixedDate ? `<b>${part(d.sid?student(d.sid).name:'','名前')}</b><br>${part(d.set,setLabel(d.date))}・${part(d.hour?d.hour+'時ごろ':'','時間')}`
-                          : `<b>${part(d.date?fmtM(d.date):'','日付')}</b><br>${part(d.set,setLabel(d.date))}・${part(d.hour?d.hour+'時ごろ':'','時間')}`;
+    if(!att) sec += `<div class="group-h"><span>来る時間</span><span class="gh-r">席 ${SEATS}</span></div>` + timeSegments(by, d.hour, d.period, 'data-phour', 'data-pperiod');
+    if(!att) sec += flowerPicker(d.set, d.flower, 'data-pfitem', 'data-pfcount');
+    if(!att) sec += G('備考', `<label class="cellrow input"><input data-pmemo value="${esc(d.memo||'')}" placeholder="${d.set==='花展の練習'?'例: 持ち込む花材':''}"></label>`);
+    const sum = fixedDate ? `<b>${part(d.sid?student(d.sid).name:'','名前')}</b><br>${part(d.set,setLabel(d.date))}${att?'':`・${part(d.hour?d.hour+'時ごろ':'','時間')}`}`
+                          : `<b>${part(d.date?fmtM(d.date):'','日付')}</b><br>${part(d.set,setLabel(d.date))}${att?'':`・${part(d.hour?d.hour+'時ごろ':'','時間')}`}`;
     el.innerHTML = `<div class="sheet-wrap"><div class="sheet-bg" data-close="1"></div><div class="sheet">
       <div class="sheet-head"><button data-close="1">閉じる</button><h3 class="t">${title}</h3><span></span></div>${sec}
-      <div class="sheet-foot"><div class="sum">${sum}</div><button class="btn" data-psave="1" ${d.date&&d.sid&&d.set&&d.hour?'':'disabled'}>${eb?'保存する':'入れる'}</button></div></div></div>`;
+      <div class="sheet-foot"><div class="sum">${sum}</div><button class="btn" data-psave="1" ${d.date&&d.sid&&d.set&&d.hour?'':'disabled'}>${eb?'保存する':att?'足す':'入れる'}</button></div></div></div>`;
     const nx = el.querySelector('.sheet'); if(nx) nx.scrollTop = sc;
   };
   draw();
@@ -1118,10 +1158,10 @@ function openProxy(opts){
     if(t.dataset.phour){ d.hour = Number(t.dataset.phour); d.hourTouched = true; d.period = null; draw(); }
     if(t.dataset.psave){ if(!(d.date&&d.sid&&d.set&&d.hour)) return;
       const fl = d.set==='生花' && d.flower && d.flower.item ? {...d.flower} : null;
-      if(eb){ Object.assign(eb, {set:d.set, hour:d.hour, memo:String(d.memo||'').trim(), flower:fl, absent:d.absent}); save(); closeSheetUI(); keep(); render(); toast(`${student(eb.sid).name}さんの予約内容を変更しました`); return; }
+      if(eb){ Object.assign(eb, {set:d.set, hour:d.hour, memo:String(d.memo||'').trim(), flower:fl, absent:d.absent}); save(); closeSheetUI(); keep(); render(); toast(att ? `${fmtM(eb.date)}を${d.absent?'欠席':'出席'}にしました` : `${student(eb.sid).name}さんの予約内容を変更しました`); return; }
       if(S.bookings.some(b=>b.date===d.date && b.sid===d.sid)) return;
       const b = {id:uid(), date:d.date, sid:d.sid, set:d.set, hour:d.hour, proxy:true, memo:String(d.memo||'').trim(), flower:fl}; S.bookings.push(b); save(); closeSheetUI(); keep(); render();
-      toast(`${student(d.sid).name}さんを${fmtM(d.date)}に入れました`, ()=>{ S.bookings = S.bookings.filter(x=>x.id!==b.id); save(); render(); }); }
+      toast(att ? `${fmtM(d.date)}の出席を足しました` : `${student(d.sid).name}さんを${fmtM(d.date)}に入れました`, ()=>{ S.bookings = S.bookings.filter(x=>x.id!==b.id); save(); render(); }); }
   };
 }
 
@@ -1355,6 +1395,9 @@ app.addEventListener('click', e => {
   if(D.proxysid){ lockBriefly(); openProxy({sid:D.proxysid}); return; }
   if(D.copy){ const txt = document.getElementById('orderText').textContent; (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(()=>toast('コピーしました'), ()=>toast('コピーできませんでした')); return; }
   if(D.student){ go({name:'studentPage', id:D.student}); return; }
+  if(D.attm){ go({name:'attMonth', id:S.view.id, ym:D.attm, from:S.view}); return; }
+  if(D.attk){ lockBriefly(); openKenkyu(D.attk, S.view.id); return; }
+  if(D.attadd){ lockBriefly(); openProxy({sid:S.view.id, ym:S.view.ym}); return; }
   if(D.studentnew){ S.newStudent = ''; keep(); render(); return; }
   if(D.studentadd){ const name = String(S.newStudent||'').trim(); if(!name) return; S.students.push({id:uid(),name,mode:'self',course:[],display:'name'}); S.newStudent = undefined; save(); render(); toast(`${name}さんを追加しました`); return; }
   if(D.display){ student(S.view.id).display = D.display; keep(); save(); render(); return; }
@@ -1412,7 +1455,7 @@ app.addEventListener('click', e => {
   /* 試作用 */
   if(D.role){ unwindViews(); S.role = D.role; S.tab = 'cal'; S.view = null; S.draft = {}; S.ghosts = []; S.changing = null; save(); render(); return; }
   if(D.theme){ document.documentElement.dataset.theme = D.theme; try{localStorage.setItem(KEY+':theme', D.theme)}catch(e){} keep(); render(); return; }
-  if(D.reset){ unwindViews(); try{ localStorage.removeItem(KEY); }catch(e){} S = Object.assign(structuredClone(DEFAULTS), { role:'student', month:{y:2026,m:10}, sel:'2026-10-08', tab:'cal', view:null, draft:{}, sort:'season', q:'', ghosts:[], lateCancels:[] }); render(); toast('最初の状態に戻しました'); return; }
+  if(D.reset){ unwindViews(); try{ localStorage.removeItem(KEY); }catch(e){} S = Object.assign(structuredClone(DEFAULTS), { role:'student', month:{y:2026,m:10}, sel:'2026-10-08', tab:'cal', view:null, draft:{}, sort:'season', q:'', ghosts:[], lateCancels:[] }); addHist(S); render(); toast('最初の状態に戻しました'); return; }
 });
 document.getElementById('tabbar').addEventListener('click', e => { const t = e.target.closest('button'); if(!t) return; hideToast(); unwindViews(); S.tab = t.dataset.tab; S.view = null; S.wikiDraft = null; S.noticeDraft = null; S.draft = {}; S.ghosts = []; S.newMat = undefined; S.newStudent = undefined; S.changing = null; save(); render(); });
 
